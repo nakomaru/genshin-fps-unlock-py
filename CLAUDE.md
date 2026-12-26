@@ -5,7 +5,9 @@
 - `tools/decompile.py`: decompiles the code around the limit with Ghidra.
 - `docs/frame-rate-limit.md`: what that code does, results by version, and the repair steps.
 - `notify.py`: the Windows notification shown when the FPS unlock is off.
-- `paths.py`: the root for the venv, logs and other generated files.
+- `environment.py`: creates the venv.
+- `paths.py`: the root for the settings, venv, logs and other generated files.
+- `tools/install_shortcut.ps1`: the scheduled task and Start menu shortcut that start the unlocker without a UAC prompt.
 
 ## "Check if the code still works"
 

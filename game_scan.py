@@ -18,6 +18,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from paths import CONFIG_PATH
+
 PATTERN = b"\xB9\x3C\x00\x00\x00\xE8"  # mov ecx, 60; call
 NAME = b"target_frame_rate\0"
 UNSET = -1  # Unity's value for "no limit set"
@@ -236,8 +238,7 @@ def game_version(path) -> str:
 
 
 def configured_game() -> str:
-    config = Path(__file__).with_name("fps_config.json")
-    return json.loads(config.read_text(encoding="utf-8"))["GamePath"]
+    return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))["GamePath"]
 
 
 def main() -> int:

@@ -13,28 +13,8 @@ from pathlib import Path
 
 import game_scan
 import notify
-from paths import BUILD_DIR, VENV_DIR
-
-def ensure_venv():
-    """Creates the virtual environment if needed and returns its interpreter."""
-    venv_python = VENV_DIR / "Scripts" / "python.exe"
-
-    if not venv_python.exists():
-        import venv
-        print(f"Creating virtual environment at {VENV_DIR}...")
-        VENV_DIR.parent.mkdir(parents=True, exist_ok=True)
-        venv.create(VENV_DIR, with_pip=True)
-        # Keeps compiled caches inside the venv.
-        (VENV_DIR / "Lib" / "site-packages" / "fpsunlocker-pycache.pth").write_text(
-            "import os, sys; sys.pycache_prefix = os.path.join(sys.prefix, 'pycache')\n", encoding="utf-8", newline="\n")
-
-    try:
-        subprocess.check_call([str(venv_python), "-c", "import pymem"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except subprocess.CalledProcessError:
-        print("Installing dependencies (pymem)...")
-        subprocess.check_call([str(venv_python), "-m", "pip", "install", "pymem"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-    return venv_python
+from environment import ensure_venv
+from paths import BUILD_DIR, CONFIG_PATH
 
 def ensure_bootstrap():
     """Relaunches the script elevated to Administrator, then inside its own virtual environment."""
@@ -116,8 +96,6 @@ DEFAULT_CONFIG = {
 LIVE_KEYS = ("FPSTarget", "UsePowerSave", "PowerSaveFPS", "MinimumRAMGB")
 SERVICE_INTERVAL = 0.062
 
-script_dir = Path(__file__).parent.resolve()
-config_path = script_dir / "fps_config.json"
 log_file = None
 
 def setup_logging(config):
@@ -135,7 +113,7 @@ def log(message):
 
 def config_mtime():
     try:
-        return config_path.stat().st_mtime_ns
+        return CONFIG_PATH.stat().st_mtime_ns
     except OSError:
         return None
 
@@ -143,19 +121,20 @@ def load_config(previous=None):
     """The config file merged over the defaults. A missing file is created
     with the defaults; an unreadable one keeps `previous`, so a half-saved
     edit never resets live settings."""
-    if not config_path.exists():
+    if not CONFIG_PATH.exists():
         try:
-            with open(config_path, "w", encoding="utf-8", newline="\n") as f:
+            CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+            with open(CONFIG_PATH, "w", encoding="utf-8", newline="\n") as f:
                 json.dump(DEFAULT_CONFIG, f, indent=2)
         except OSError:
             pass
         return dict(DEFAULT_CONFIG)
     fallback = previous if previous is not None else DEFAULT_CONFIG
     try:
-        with open(config_path, "r", encoding="utf-8") as f:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
             config = {**DEFAULT_CONFIG, **json.load(f)}
     except (OSError, ValueError) as e:
-        log(f"Could not read {config_path.name}: {e}")
+        log(f"Could not read {CONFIG_PATH.name}: {e}")
         return dict(fallback)
     for key in ("FPSTarget", "PowerSaveFPS"):
         value = config[key]

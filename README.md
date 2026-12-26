@@ -11,7 +11,7 @@ DLL injection can be flagged as malware by Windows Defender and other antivirus 
 
 ### Configuration (`fps_config.json`)
 
-The script automatically generates this file in its directory on first run. Any option left out takes its default.
+The script creates `%LOCALAPPDATA%\coding_bench\fpsunlocker\data\fps_config.json` on first run. Each PC has its own. Any option left out takes its default.
 
 `FPSTarget`, `UsePowerSave`, `PowerSaveFPS` and `MinimumRAMGB` apply as soon as the file is saved, while the game is running. The rest apply on the next launch. Changes are recorded in the log.
 
@@ -58,4 +58,12 @@ python game_scan.py
 
 It only reads the game's file and needs no administrator rights. It exits with 0 when both routes agree, 1 when only one still works, and 2 when the version is not supported. [docs/frame-rate-limit.md](docs/frame-rate-limit.md) explains the routes and how to repair them.
 
-*Note: The config lives in the script's directory, so the script can be called from anywhere or via a shortcut.*
+### Start menu shortcut without a UAC prompt
+
+```powershell
+pwsh -File tools\install_shortcut.ps1
+```
+
+This creates the venv, a scheduled task named `Genshin FPS Unlocker` that runs the script with administrator rights, and a **Genshin Impact (FPS unlock)** shortcut in the Start menu that starts the task. Windows asks for administrator permission once, to create the task. `-Remove` deletes the task and the shortcut.
+
+Any program running under the same account can start the task or edit the script it runs, and so gain administrator rights without a prompt. Where the script's folder is synced, so can anything that can change it on another device.
