@@ -46,7 +46,7 @@ This adds a Start menu shortcut backed by a scheduled task. Add `-Remove` to del
 
 ## Game updates
 
-Version 7.3.0 is supported. If the script can't find the frame rate limit after an update, the game starts without the unlock and you get a notification. To check without starting the game:
+The script finds the frame rate limit itself, so it will probably keep working on future game versions. If it can't find the limit, the game starts without the unlock and you get a notification. To check without starting the game:
 
 ```powershell
 python game_scan.py "path\to\GenshinImpact.exe"
