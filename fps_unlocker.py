@@ -33,10 +33,9 @@ def ensure_bootstrap():
 
     venv_python = ensure_venv()
 
-    try:
-        os.execv(str(venv_python), [str(venv_python), str(Path(__file__).resolve())] + sys.argv[1:])
-    except AttributeError:
-        sys.exit(subprocess.call([str(venv_python), str(Path(__file__).resolve())] + sys.argv[1:]))
+    # Popen, not os.execv: on Windows execv splits arguments at their spaces.
+    subprocess.Popen([str(venv_python), str(Path(__file__).resolve())] + sys.argv[1:])
+    sys.exit(0)
 
 if __name__ == "__main__":
     ensure_bootstrap()
@@ -83,7 +82,7 @@ DEFAULT_CONFIG = {
     "UsePowerSave": True,
     "FPSTarget": 120,
     "PowerSaveFPS": 10,
-    "MinimumRAMGB": 10,
+    "MinimumRAMGB": 0,
     "CustomResX": 1920,
     "CustomResY": 1042,
     "PopupPosX": 0,
@@ -336,6 +335,8 @@ def loaded_as_scanned(pm, module_base, result):
 def unlock_fps():
     config = load_config()
     setup_logging(config)
+    # Read again so that problems with the file reach the log.
+    load_config(config)
     ctypes.windll.user32.ShowWindow(ctypes.windll.kernel32.GetConsoleWindow(), SW_HIDE)
 
     pm = None
