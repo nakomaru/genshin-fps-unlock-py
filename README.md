@@ -21,9 +21,11 @@ Game version 7.3.0 (`GenshinImpact.exe`) is supported. Other versions work when 
    ```
 3. Allow the administrator prompt, which the script needs to access the game's memory.
 
-The script creates its virtual environment on the first run, starts the game, and then works in the background with no window until the game closes. If the game is already running, it leaves it alone and exits.
+The script creates its virtual environment on the first run, starts the game, and then works in the background with no window until the game closes.
 
-If the game is not installed in `C:\Program Files\HoYoPlay\games\Genshin Impact game`, the first run starts nothing. Set `GamePath` in the settings file and run it again.
+If the game is already running and responding, the script leaves it alone and exits. It closes a game that has stopped responding or has no window, and starts it again. A game the script is starting has two minutes to show its window before another run may close it.
+
+If the game is not installed in `C:\Program Files\HoYoPlay\games\Genshin Impact game`, a notification says it was not found. Set `GamePath` in the settings file and run the script again.
 
 ## Settings
 
@@ -88,4 +90,4 @@ python -m unittest discover tests
 
 ## Credit
 
-The byte pattern and matching method come from [34736384/genshin-fps-unlock](https://github.com/34736384/genshin-fps-unlock) (MIT).
+One of the two ways of finding the limit uses the byte pattern from [34736384/genshin-fps-unlock](https://github.com/34736384/genshin-fps-unlock) (MIT). The other, through the name `target_frame_rate`, and the analysis of the game's code are this project's own.

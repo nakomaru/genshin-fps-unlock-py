@@ -8,6 +8,7 @@ import json
 import traceback
 import signal
 import struct
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -52,6 +53,7 @@ SWP_NOZORDER = 0x0004
 SWP_SHOWWINDOW = 0x0040
 MONITOR_DEFAULTTONEAREST = 2
 STILL_ACTIVE = 259
+ERROR_ALREADY_EXISTS = 183
 QUOTA_LIMITS_HARDWS_MIN_ENABLE = 0x1
 QUOTA_LIMITS_HARDWS_MIN_DISABLE = 0x2
 QUOTA_LIMITS_HARDWS_MAX_DISABLE = 0x8
@@ -61,6 +63,9 @@ GB = 1 << 30
 DEFAULT_WORKING_SET = (204800, 1413120)
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel32.CreateMutexW.restype = ctypes.c_void_p
+kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
 kernel32.SetProcessWorkingSetSizeEx.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_ulong]
 kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
 kernel32.GetProcessWorkingSetSizeEx.argtypes = [
@@ -94,6 +99,9 @@ DEFAULT_CONFIG = {
 # Settings read again on every pass of the service loop, so an edit applies at once.
 LIVE_KEYS = ("FPSTarget", "UsePowerSave", "PowerSaveFPS", "MinimumRAMGB")
 SERVICE_INTERVAL = 0.062
+STARTUP_MUTEX = "Local\\GenshinFPSUnlockerStartup"
+# Seconds the game has to show its window before another copy may treat it as hung.
+STARTUP_TIMEOUT = 120
 
 log_file = None
 
@@ -291,7 +299,9 @@ def find_process_with_status():
             output = subprocess.check_output(
                 ["tasklist", "/FI", f"IMAGENAME eq {name}", "/V", "/FO", "CSV", "/NH"],
                 stderr=subprocess.STDOUT,
-                text=True
+                # tasklist writes in the console's code page, which PYTHONUTF8 would otherwise override.
+                encoding="oem",
+                errors="replace"
             ).strip()
         except (OSError, subprocess.CalledProcessError):
             continue
@@ -304,6 +314,21 @@ def find_process_with_status():
                 is_responding = "not responding" not in parts[5].lower()
                 return pid, name, is_responding, has_real_window(pid)
     return None, None, False, False
+
+def claim_startup():
+    """A handle marking this copy as the one starting the game, or None while another copy holds it."""
+    handle = kernel32.CreateMutexW(None, False, STARTUP_MUTEX)
+    if handle and ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+        kernel32.CloseHandle(handle)
+        return None
+    return handle
+
+def hold_startup(handle, game):
+    """Releases the startup claim once the game shows its window, exits or runs out of time."""
+    deadline = time.monotonic() + STARTUP_TIMEOUT
+    while game.poll() is None and not has_real_window(game.pid) and time.monotonic() < deadline:
+        time.sleep(0.5)
+    kernel32.CloseHandle(handle)
 
 def report_unlock_off(reason):
     """Tells the user that the game keeps its own FPS limit, since the log is easy to miss."""
@@ -333,7 +358,15 @@ def loaded_as_scanned(pm, module_base, result):
     return bool(match) and game_scan.operand(result.setter + 2, match[1]) == result.address
 
 def unlock_fps():
+    startup = claim_startup()
+    if not startup:
+        return
     config = load_config()
+    pid, name, is_responding, has_window = find_process_with_status()
+    # Returns before the log opens, which keeps the log of the copy serving this game.
+    if pid and is_responding and has_window:
+        return
+
     setup_logging(config)
     # Read again so that problems with the file reach the log.
     load_config(config)
@@ -343,48 +376,42 @@ def unlock_fps():
     module_base = None
     log("--- STARTING BACKGROUND SERVICE ---")
 
-    pid, name, is_responding, has_window = find_process_with_status()
-
     if pid:
-        if not is_responding or not has_window:
-            reason = "not responding" if not is_responding else "no visible window"
-            log(f"Detected hanging process ({name}, PID {pid}, {reason}).")
-            if kill_process(pid):
-                pid = None
-            else:
-                log(f"Fatal: Unable to clear hanging process {pid}. Aborting.")
-                return
-        else:
-            log(f"Process {name} (PID {pid}) is already running healthy. Service exiting.")
+        reason = "not responding" if not is_responding else "no visible window"
+        log(f"Detected hanging process ({name}, PID {pid}, {reason}).")
+        if not kill_process(pid):
+            log(f"Fatal: Unable to clear hanging process {pid}. Aborting.")
             return
 
-    if not pid:
-        game_path = config["GamePath"]
-        if not os.path.exists(game_path):
-            log(f"Error: Game not found at {game_path}")
-            return
+    game_path = config["GamePath"]
+    if not os.path.exists(game_path):
+        log(f"Error: Game not found at {game_path}")
+        notify.warn("Genshin Impact did not start", f"Game not found. Set GamePath in {CONFIG_PATH}")
+        return
 
-        limit = locate_limit(game_path)
+    limit = locate_limit(game_path)
 
-        # Unity command line arguments
-        cmd = [
-            game_path,
-            "-screen-fullscreen", "1" if config["Fullscreen"] else "0"
-        ]
+    # Unity command line arguments
+    cmd = [
+        game_path,
+        "-screen-fullscreen", "1" if config["Fullscreen"] else "0"
+    ]
 
-        if config["UseCustomRes"]:
-            cmd.extend([
-                "-screen-width", str(config["CustomResX"]),
-                "-screen-height", str(config["CustomResY"])
-            ])
+    if config["UseCustomRes"]:
+        cmd.extend([
+            "-screen-width", str(config["CustomResX"]),
+            "-screen-height", str(config["CustomResY"])
+        ])
 
-        if config["PopupWindow"]: cmd.append("-popupwindow")
-        if config["MonitorNum"]: cmd.extend(["-monitor", str(config["MonitorNum"])])
-        if config["AdditionalCommandLine"]: cmd.extend(config["AdditionalCommandLine"].split())
+    if config["PopupWindow"]: cmd.append("-popupwindow")
+    if config["MonitorNum"]: cmd.extend(["-monitor", str(config["MonitorNum"])])
+    if config["AdditionalCommandLine"]: cmd.extend(config["AdditionalCommandLine"].split())
 
-        log(f"Launching game: {' '.join(cmd)}")
-        proc = subprocess.Popen(cmd, cwd=os.path.dirname(game_path))
-        pid = proc.pid
+    log(f"Launching game: {' '.join(cmd)}")
+    proc = subprocess.Popen(cmd, cwd=os.path.dirname(game_path))
+    pid = proc.pid
+    # A thread of its own, so the claim also lasts when the unlock is off.
+    threading.Thread(target=hold_startup, args=(startup, proc)).start()
 
     # Retries with no pause: memory access has to be won before the
     # anti-cheat driver locks the process.
